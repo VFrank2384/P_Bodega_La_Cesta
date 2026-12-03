@@ -1,52 +1,90 @@
 import tkinter as tk
-from tkinter import messagebox
+from tkinter import ttk, messagebox
 from database.conexion import obtener_inventario_db, actualizar_stock_db, agregar_producto_db
 from config.db_config import STOCK_MINIMO_GLOBAL
 
 class AppBodega:
     def __init__(self, root):
         self.root = root
-
         self.root.title("Bodega La Cesta - Sistema de Control de Stock")
-        self.root.geometry("650x550")
-        self.root.config(padx=20, pady=20)
+        self.root.geometry("750x550")
+        self.root.config(padx=20, pady=20, bg="#f4f4f4")
 
-        tk.Label(root, text="🛒 Inventario de Bodega La Cesta", font=("Arial", 16, "bold")).pack(pady=10)
+        style = ttk.Style()
+        style.theme_use("clam")
+        style.configure("Treeview", 
+                        background="white", foreground="black",
+                        rowheight=25, fieldbackground="white",
+                        font=("Segoe UI", 10))
+        style.configure("Treeview.Heading", 
+                        font=("Segoe UI", 10, "bold"), background="#e0e0e0")
+        style.map('Treeview', background=[('selected', '#0078D7')])
 
-        self.lista_productos = tk.Listbox(root, height=15, width=70, font=("Courier", 10))
-        self.lista_productos.pack(pady=10)
+        style.configure("TButton", font=("Segoe UI", 10), padding=5)
+        style.configure("Accent.TButton", font=("Segoe UI", 10, "bold"), foreground="white", background="#0078D7")
 
-        frame_botones = tk.Frame(root)
-        frame_botones.pack(pady=10)
+        tk.Label(root, text="🛒 Inventario de Bodega La Cesta", 
+                 font=("Segoe UI", 18, "bold"), bg="#f4f4f4", fg="#333333").pack(pady=(0, 15))
 
-        tk.Button(frame_botones, text="Actualizar", bg="#2196F3", fg="white", command=self.cargar_datos).grid(row=0, column=0, padx=5)
-        tk.Button(frame_botones, text="Vender (-1)", bg="#f44336", fg="white", command=self.accion_vender).grid(row=0, column=1, padx=5)
-        tk.Button(frame_botones, text="Reabastecer", bg="#4CAF50", fg="white", command=self.accion_reabastecer).grid(row=0, column=2, padx=5)
-        tk.Button(frame_botones, text="+ Nuevo Producto", bg="#9C27B0", fg="white", command=self.accion_agregar).grid(row=0, column=3, padx=5)
+        frame_tabla = tk.Frame(root, bg="#f4f4f4")
+        frame_tabla.pack(fill="both", expand=True)
+
+        columnas = ("ID", "PRODUCTO", "STOCK", "ESTADO")
+        self.tabla = ttk.Treeview(frame_tabla, columns=columnas, show="headings", height=12)
+        
+        self.tabla.heading("ID", text="ID")
+        self.tabla.column("ID", width=50, anchor="center")
+        self.tabla.heading("PRODUCTO", text="PRODUCTO")
+        self.tabla.column("PRODUCTO", width=250, anchor="w")
+        self.tabla.heading("STOCK", text="STOCK")
+        self.tabla.column("STOCK", width=80, anchor="center")
+        self.tabla.heading("ESTADO", text="ESTADO")
+        self.tabla.column("ESTADO", width=120, anchor="center")
+
+        scrollbar = ttk.Scrollbar(frame_tabla, orient="vertical", command=self.tabla.yview)
+        self.tabla.configure(yscrollcommand=scrollbar.set)
+        self.tabla.pack(side="left", fill="both", expand=True)
+        scrollbar.pack(side="right", fill="y")
+
+        frame_botones = tk.Frame(root, bg="#f4f4f4")
+        frame_botones.pack(pady=20)
+
+        ttk.Button(frame_botones, text="🔄 Actualizar", command=self.cargar_datos).grid(row=0, column=0, padx=5)
+        ttk.Button(frame_botones, text="📉 Vender", command=self.accion_vender).grid(row=0, column=1, padx=5)
+        ttk.Button(frame_botones, text="📦 Reabastecer", command=self.accion_reabastecer).grid(row=0, column=2, padx=5)
+        ttk.Button(frame_botones, text="➕ Nuevo Producto", command=self.accion_agregar).grid(row=0, column=3, padx=5)
 
         self.cargar_datos()
 
     def cargar_datos(self):
-        self.lista_productos.delete(0, tk.END)
+        for item in self.tabla.get_children():
+            self.tabla.delete(item)
+            
         productos = obtener_inventario_db()
-        
-        self.lista_productos.insert(tk.END, f"{'ID':<5} | {'PRODUCTO':<25} | {'STOCK':<8} | {'ESTADO'}")
-        self.lista_productos.insert(tk.END, "-" * 70)
-        
         for prod in productos:
             id_p, nombre, stock, min_stock = prod
-            estado = "⚠️ CRÍTICO" if stock <= min_stock else "✅ OK"
-            # Ajustamos el ancho para nombres más largos
-            self.lista_productos.insert(tk.END, f"{id_p:<5} | {nombre:<25} | {stock:<8} | {estado}")
+            if stock <= min_stock:
+                estado = "⚠️ CRÍTICO"
+                self.tabla.insert("", "end", values=(id_p, nombre, stock, estado), tags=("critico",))
+            else:
+                estado = "✅ OK"
+                self.tabla.insert("", "end", values=(id_p, nombre, stock, estado), tags=("ok",))
+
+        self.tabla.tag_configure("critico", background="#ffcccc")
+        self.tabla.tag_configure("ok", background="white")
 
     def obtener_producto_seleccionado(self):
-        seleccion = self.lista_productos.curselection()
-        if not seleccion or seleccion[0] < 2:
-            messagebox.showwarning("Atención", "Selecciona un producto válido de la lista.")
+        seleccion = self.tabla.selection()
+        if not seleccion:
+            messagebox.showwarning("Atención", "Selecciona un producto de la tabla.")
             return None
-        index = seleccion[0] - 2
+        item = self.tabla.item(seleccion[0])
+        valores = item['values']
         productos = obtener_inventario_db()
-        return productos[index]
+        for prod in productos:
+            if prod[0] == valores[0]:
+                return prod
+        return None
 
     def accion_vender(self):
         prod = self.obtener_producto_seleccionado()
@@ -56,50 +94,142 @@ class AppBodega:
                 messagebox.showwarning("Sin Stock", f"No hay unidades de {nombre}.")
                 return
             
-            if actualizar_stock_db(id_p, stock - 1):
-                messagebox.showinfo("Venta", f"Se vendió 1 unidad de {nombre}.")
-                self.cargar_datos()
+            self.ventana_cantidad_venta(id_p, nombre, stock)
+
+    def ventana_cantidad_venta(self, id_p, nombre, stock_actual):
+        ventana = tk.Toplevel(self.root)
+        ventana.title("Vender Producto")
+        ventana.geometry("320x180")
+        ventana.config(bg="white")
+        ventana.transient(self.root)
+        ventana.grab_set()
+
+        tk.Label(ventana, text=f"Producto: {nombre}\nStock actual: {stock_actual}", 
+                 bg="white", font=("Segoe UI", 10)).pack(pady=10)
+        
+        tk.Label(ventana, text="¿Cuántas unidades desea vender?", bg="white", font=("Segoe UI", 10)).pack()
+        
+        entry_cantidad = ttk.Entry(ventana, width=15, font=("Segoe UI", 12))
+        entry_cantidad.pack(pady=5)
+        entry_cantidad.focus()
+
+        def confirmar_venta():
+            try:
+                cantidad = int(entry_cantidad.get())
+                if cantidad <= 0:
+                    messagebox.showwarning("Error", "La cantidad debe ser mayor a 0.")
+                    return
+                if cantidad > stock_actual:
+                    messagebox.showerror("Error", f"No hay suficiente stock. Solo quedan {stock_actual}.")
+                    return
+                
+                if actualizar_stock_db(id_p, stock_actual - cantidad):
+                    messagebox.showinfo("Venta Exitosa", f"Se vendieron {cantidad} unidades de {nombre}.")
+                    ventana.destroy()
+                    self.cargar_datos()
+            except ValueError:
+                messagebox.showerror("Error", "Ingrese un número entero válido.")
+
+        ttk.Button(ventana, text="Confirmar Venta", command=confirmar_venta).pack(pady=10)
+        ventana.bind('<Return>', lambda event: confirmar_venta())
 
     def accion_reabastecer(self):
         prod = self.obtener_producto_seleccionado()
         if prod:
             id_p, nombre, stock, _ = prod
-            self.crear_ventana_emergente("Reabastecer", f"¿Cuántas unidades de {nombre} llegaron?", lambda c: self.ejecutar_reabastecer(id_p, stock, c))
+            self.ventana_reabastecer(id_p, nombre, stock)
 
-    def ejecutar_reabastecer(self, id_p, stock_actual, cantidad):
-        if actualizar_stock_db(id_p, stock_actual + cantidad):
-            messagebox.showinfo("Éxito", f"Se agregaron {cantidad} unidades.")
-            self.cargar_datos()
+    def ventana_reabastecer(self, id_p, nombre, stock_actual):
+        ventana = tk.Toplevel(self.root)
+        ventana.title("Reabastecer Producto")
+        ventana.geometry("320x180")
+        ventana.config(bg="white")
+        ventana.transient(self.root)
+        ventana.grab_set()
+
+        tk.Label(ventana, text=f"Producto: {nombre}", bg="white", font=("Segoe UI", 10)).pack(pady=10)
+        tk.Label(ventana, text="¿Cuántas unidades llegaron?", bg="white", font=("Segoe UI", 10)).pack()
+        
+        entry_cantidad = ttk.Entry(ventana, width=15, font=("Segoe UI", 12))
+        entry_cantidad.pack(pady=5)
+        entry_cantidad.focus()
+
+        def confirmar_reabastecer():
+            try:
+                cantidad = int(entry_cantidad.get())
+                if cantidad <= 0:
+                    messagebox.showwarning("Error", "La cantidad debe ser mayor a 0.")
+                    return
+                
+                if actualizar_stock_db(id_p, stock_actual + cantidad):
+                    messagebox.showinfo("Éxito", f"Se agregaron {cantidad} unidades de {nombre}.")
+                    ventana.destroy()
+                    self.cargar_datos()
+            except ValueError:
+                messagebox.showerror("Error", "Ingrese un número entero válido.")
+
+        ttk.Button(ventana, text="Confirmar Reabastecimiento", command=confirmar_reabastecer).pack(pady=10)
+        ventana.bind('<Return>', lambda event: confirmar_reabastecer())
 
     def accion_agregar(self):
-        self.crear_ventana_emergente("Nuevo Producto", "Ingrese: nombre,stock,stock_minimo\n(Ej: Jabón,10,3)", self.ejecutar_agregar, es_compuesta=True)
+        ventana = tk.Toplevel(self.root)
+        ventana.title("Registrar Nuevo Producto")
+        ventana.geometry("400x320")
+        ventana.config(bg="white")
+        ventana.transient(self.root)
+        ventana.grab_set()
 
-    def ejecutar_agregar(self, datos_string):
-        try:
-            nombre, stock, min_stock = datos_string.split(",")
-            if agregar_producto_db(nombre.strip().title(), int(stock), int(min_stock)):
-                messagebox.showinfo("Éxito", "Producto agregado correctamente.")
+        tk.Label(ventana, text="➕ Nuevo Producto", bg="white", fg="#333333", 
+                 font=("Segoe UI", 14, "bold")).pack(pady=15)
+        tk.Frame(ventana, bg="#e0e0e0", height=2).pack(fill="x", padx=20, pady=(0, 10))
+
+        frame_form = tk.Frame(ventana, bg="white")
+        frame_form.pack(pady=10, padx=20, fill="x")
+
+        tk.Label(frame_form, text="Nombre del Producto:", bg="white", font=("Segoe UI", 10)).pack(anchor="w", pady=(5,0))
+        entry_nombre = ttk.Entry(frame_form, width=40, font=("Segoe UI", 10))
+        entry_nombre.pack(fill="x", pady=(2, 10))
+
+        tk.Label(frame_form, text="Stock Inicial:", bg="white", font=("Segoe UI", 10)).pack(anchor="w", pady=(5,0))
+        entry_stock = ttk.Entry(frame_form, width=40, font=("Segoe UI", 10))
+        entry_stock.pack(fill="x", pady=(2, 10))
+
+        tk.Label(frame_form, text="Stock Mínimo (para alerta):", bg="white", font=("Segoe UI", 10)).pack(anchor="w", pady=(5,0))
+        entry_minimo = ttk.Entry(frame_form, width=40, font=("Segoe UI", 10))
+        entry_minimo.pack(fill="x", pady=(2, 10))
+
+        def guardar_producto():
+            nombre = entry_nombre.get().strip().title()
+            stock = entry_stock.get().strip()
+            minimo = entry_minimo.get().strip()
+
+            if not nombre or not stock or not minimo:
+                messagebox.showerror("Error", "Todos los campos son obligatorios.")
+                return
+
+            try:
+                stock = int(stock)
+                minimo = int(minimo)
+                if stock < 0 or minimo < 0:
+                    raise ValueError
+            except ValueError:
+                messagebox.showerror("Error", "El Stock y el Mínimo deben ser números positivos.")
+                return
+
+            if agregar_producto_db(nombre, stock, minimo):
+                messagebox.showinfo("Éxito", f"Producto '{nombre}' registrado correctamente.")
+                ventana.destroy()
                 self.cargar_datos()
             else:
                 messagebox.showerror("Error", "No se pudo agregar. ¿El producto ya existe?")
-        except ValueError:
-             messagebox.showerror("Error", "Formato incorrecto. Use: Nombre,Cantidad,Minimo")
 
-    def crear_ventana_emergente(self, titulo, mensaje, callback, es_compuesta=False):
-        ventana = tk.Toplevel(self.root)
-        ventana.title(titulo)
-        ventana.geometry("350x180")
+        btn_guardar = ttk.Button(ventana, text="Guardar Producto", command=guardar_producto, style="Accent.TButton")
+        btn_guardar.pack(pady=20, ipadx=20, ipady=5)
         
-        tk.Label(ventana, text=mensaje).pack(pady=10)
-        entry = tk.Entry(ventana)
-        entry.pack(pady=5)
+        entry_nombre.focus() 
+        ventana.bind('<Return>', lambda event: guardar_producto())
 
-        def confirmar():
-            try:
-                valor = entry.get() if es_compuesta else int(entry.get())
-                callback(valor)
-                ventana.destroy()
-            except ValueError:
-                messagebox.showerror("Error", "Ingrese un valor válido.")
-
-        tk.Button(ventana, text="Confirmar", command=confirmar).pack(pady=10)
+if __name__ == "__main__":
+    root = tk.Tk()
+    app = AppBodega(root)
+    root.mainloop()
